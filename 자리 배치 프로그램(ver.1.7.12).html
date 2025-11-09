@@ -1,0 +1,1471 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>자리 배치 프로그램</title>
+<style>
+  :root{
+    --bg:#f8fafc; --card:#ffffff; --ink:#122036; --muted:#6b7c93;
+    --accent:#2b7cff; --accent2:#28c6ff; --line:#e6edf5;
+    --warn:#d97706; --err:#dc2626; --ok:#059669;
+    --seat-row-h: 74px;
+    --col-w: 160px;
+  }
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
+    font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Apple SD Gothic Neo","Noto Sans KR",sans-serif}
+  *{box-sizing:border-box}
+  h1,h2,h3{margin:0.2rem 0 0.6rem}
+  .wrap{max-width:1200px;margin:0 auto;padding:18px}
+  .grid{display:grid;grid-template-columns:380px 1fr;gap:16px}
+  @media (max-width: 980px){ .grid{grid-template-columns:1fr} }
+  .full{grid-column:1 / -1}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:0 8px 24px rgba(16,24,40,.06)}
+  .row{display:flex;gap:8px;align-items:center;margin:8px 0;flex-wrap:nowrap}
+  .row>*{flex:1}
+  label{font-size:.9rem;color:var(--muted);white-space:nowrap}
+  input[type="number"],input[type="text"],select{
+    background:#fff;border:1px solid #d7e0ea;border-radius:10px;padding:8px;outline:none;color:var(--ink)}
+  input[type="number"]:focus,input[type="text"]:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(43,124,255,.15)}
+  #inpMinNoise{width:110px;flex:0 0 110px}
+  button{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;border:none;border-radius:12px;padding:8px 12px;font-weight:700;cursor:pointer;white-space:nowrap;font-size:.92rem;letter-spacing:-.2px}
+  button.ghost{background:#f2f7ff;color:#1f3b73;border:1px solid #cfe1ff}
+  button.warn{background:#fff3c4;color:#92400e;border:1px solid #facc15}
+  .muted{color:var(--muted);font-size:.95rem}
+  .warn{color:var(--warn)} .err{color:var(--err)} .ok{color:var(--ok)}
+  table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed}
+  th,td{border:1px solid var(--line);padding:8px;vertical-align:middle;text-align:center}
+  th{background:#f6f9ff;color:#1f3b73}
+  td{background:#fff}
+  .toolbar{display:flex;gap:8px;flex-wrap:wrap}
+  .small{font-size:.9rem}
+  .namecell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+
+  /* ===== 미리보기 ===== */
+  #layoutSection{display:flex;flex-direction:column;align-items:center;gap:12px; position:relative;}
+  #layoutContainer{max-width:980px;width:100%; position:relative;}
+  .desk{
+    display:flex;align-items:center;justify-content:center;
+    margin:12px auto 0;
+    width:200px;height:56px;
+    border:2px solid #94a3b8;background:#f1f5f9;border-radius:10px;
+    font-weight:800;color:#334155;font-size:1.3rem; letter-spacing:-.3px
+  }
+  .bands{display:flex;justify-content:center;align-items:flex-start;gap:28px;margin-top:8px;flex-wrap:nowrap}
+  .band{display:inline-block}
+  .colband{width:var(--col-w)}
+  .pairband{width:calc(var(--col-w) * 2 + 20px)}
+  .band table{width:100%;table-layout:fixed}
+  .band .col-head th{background:#f6f9ff}
+  .band td{height: var(--seat-row-h);}
+  .seatcell{
+    height: var(--seat-row-h) !important;
+    border-radius:8px;
+    text-align:center;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px;
+    overflow:hidden;
+    position: relative;
+    background:#ffffff;
+  }
+  .seatcell .sid{ font-weight:800; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .seatcell > div{ max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .dnd{background:#f0f6ff;border:2px dashed #86b3ff}
+  .lock{background:#ffffff}
+
+  /* 화면용 폰트/숨김 */
+  .seatcell .sid { font-size: 1.0rem !important; }
+  .seatcell .label { font-size: 1.15rem !important; font-weight: 800; }
+  .seatcell .trait { display: none !important; }
+
+  /* 좌석번호 상단 배지 */
+  .seatcell { position: relative; }
+  .seatcell .sid {
+    position: absolute; top: 2px; left: 2px;
+    font-size: .95rem !important; font-weight: 700;
+    color: #334155; background: #ffffff; border: 1px solid #cbd5e1;
+    border-radius: 6px; padding: 2px 6px; line-height: 1.1; z-index: 1;
+  }
+
+  /* 드래그 앤 드롭 시 시각 피드백 */
+  .seatcell.dragging{ opacity:.7; outline:2px dashed #60a5fa; }
+  .seatcell.drop-ok{ outline:2px solid #16a34a; }
+  .seatcell.drop-bad{ outline:2px solid #dc2626; }
+
+  /* ===== 좌측 '조건' 섹션 ===== */
+  #condCard{
+    display:grid;
+    grid-template-rows: auto auto 1fr 1fr;
+    row-gap:10px;
+    max-height:calc(100vh - 220px);
+    min-height:320px;
+    overflow:hidden;
+  }
+  .pair-block{display:flex;flex-direction:column;min-height:0}
+  .pair-block h4{margin:0 0 2px}
+  .pair-block p.small{margin:0 0 4px}
+  .pair-block .toolbar{margin-bottom:4px !important}
+
+  #farPairsWrap, #nearPairsWrap{
+    flex:1 1 auto; min-height:0; overflow:auto;
+    border:1px solid var(--line); border-radius:12px;
+  }
+
+  /* ===== 우측 ‘학생 특성’ 카드 ===== */
+  #studentsCard{display:flex;flex-direction:column;max-height:calc(100vh - 220px);overflow:hidden;min-height:320px}
+  #studentsCard .header-students,
+  #studentsCard > p,
+  #studentsCard .toolbar:not(.table-toolbar){flex:0 0 auto}
+  .table-scroll{
+    flex:1 1 auto; min-height:0; max-height:none; overflow:auto;
+    border:1px solid var(--line); border-radius:12px;
+  }
+
+  /* === 표: 열 폭 재조정 === */
+  #tblStudents thead th{ white-space:nowrap; }
+  #tblStudents thead th:nth-child(1),
+  #tblStudents tbody td:nth-child(1){ width:45px !important; }
+  #tblStudents thead th:nth-child(2),
+  #tblStudents tbody td:nth-child(2){ width:55px !important; }
+  #tblStudents thead th:nth-child(3),
+  #tblStudents tbody td:nth-child(3){ width:80px !important; }
+  #tblStudents thead th:nth-child(4),
+  #tblStudents tbody td:nth-child(4){ width:110px !important; }
+  #tblStudents thead th:nth-child(5),
+  #tblStudents tbody td:nth-child(5){ width:120px !important; }
+  #tblStudents thead th:nth-child(6),
+  #tblStudents tbody td:nth-child(6){ width:140px !important; }
+  #tblStudents thead th:nth-child(7),
+  #tblStudents tbody td:nth-child(7){ width:110px !important; }
+
+  #tblStudents tbody td:nth-child(6) input[type="text"]{ width:100% !important; max-width:100% !important; padding:6px; box-sizing:border-box;}
+  #tblStudents tbody td:nth-child(7) input[type="number"]{ width:100% !important; margin:0 auto; box-sizing:border-box;}
+  #tblStudents tbody td:nth-child(4) select,
+  #tblStudents tbody td:nth-child(5) select{ width:100% !important; min-width:0; }
+
+  /* === ‘쌍’ 입력칸 폭/패딩 보정 === */
+  #tblFarPairs, #tblNearPairs { table-layout:fixed; }
+  #tblFarPairs thead th:nth-child(1),
+  #tblNearPairs thead th:nth-child(1),
+  #tblFarPairs tbody td:nth-child(1),
+  #tblNearPairs tbody td:nth-child(1){ width:55px !important; }
+  #tblFarPairs thead th:nth-child(2),
+  #tblNearPairs thead th:nth-child(2),
+  #tblFarPairs tbody td:nth-child(2),
+  #tblNearPairs tbody td:nth-child(2){ width:55px !important; }
+  #tblFarPairs thead th:nth-child(3),
+  #tblNearPairs thead th:nth-child(3),
+  #tblFarPairs thead th:nth-child(4),
+  #tblNearPairs thead th:nth-child(4),
+  #tblFarPairs tbody td:nth-child(3),
+  #tblNearPairs tbody td:nth-child(3),
+  #tblFarPairs tbody td:nth-child(4),
+  #tblNearPairs tbody td:nth-child(4){ width:calc((100% - 110px) / 2) !important; }
+  #tblFarPairs tbody td, #tblNearPairs tbody td{ padding:4px !important; overflow:hidden; }
+  #tblFarPairs tbody td input[type="text"],
+  #tblNearPairs tbody td input[type="text"]{
+    width:100% !important; max-width:100% !important; min-width:0 !important;
+    box-sizing:border-box; display:block; padding:6px; border-radius:8px;
+  }
+
+  /* 모달/리스트 공통 */
+  .modal-backdrop{position:fixed;inset:0;background:rgba(2,6,23,.45);display:none;align-items:center;justify-content:center;z-index:10000}
+  .modal{background:var(--card);border:1px solid var(--line);border-radius:16px;width:min(680px,92vw);padding:16px 16px 12px;box-shadow:0 20px 60px rgba(2,6,23,.25)}
+  .modal header{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+  .modal .rules li{margin:6px 0}
+  .close-x{background:#f2f7ff;color:#1f3b73;border:1px solid #cfe1ff;border-radius:10px;padding:6px 10px;font-weight:700;cursor:pointer}
+
+  .roster-list{max-height:320px;overflow:auto;border:1px solid var(--line);border-radius:12px}
+  .roster-item{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-bottom:1px solid var(--line)}
+  .roster-item:last-child{border-bottom:none}
+  .btn-mini{background:#eef4ff;color:#1f3b73;border:1px solid #cfe1ff;border-radius:10px;padding:6px 10px;font-weight:700;cursor:pointer}
+
+  .focus-ring:focus{outline:3px solid rgba(43,124,255,.35); outline-offset:2px; border-radius:8px}
+
+  /* 레이아웃 헤더 */
+  .layout-head { position:relative; display:flex; align-items:center; justify-content:center; margin-bottom:8px; width:100%; }
+  .layout-head h1 { margin:0; text-align:center; flex:0 0 auto; }
+
+  /* 좌측 상단 토글들 (클릭 우선) */
+  .layout-controls{
+    position:absolute; left:8px; top:8px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+    z-index:10;
+  }
+  .btn-toggle{
+    background:#f2f7ff; color:#1f3b73; border:1px solid #cfe1ff;
+    border-radius:10px; padding:6px 10px; font-weight:700; cursor:pointer;
+    display:flex; align-items:center; gap:8px; user-select:none;
+  }
+  .btn-toggle input{ accent-color: var(--accent); width:16px; height:16px; }
+
+  /* ▶ 우측 상단: 이미지 저장 드롭다운(부모: #layoutSection) */
+  .save-wrap{
+    position:absolute; right:8px; top:8px; z-index:6;
+  }
+  .save-dropdown{ position:relative; display:inline-block; }
+  .save-trigger{ background:#eef4ff; color:#1f3b73; border:1px solid #cfe1ff; }
+  .save-menu{
+    position:absolute; right:0; top:100%; margin-top:6px; min-width:160px;
+    background:#fff; border:1px solid var(--line); border-radius:12px;
+    box-shadow:0 12px 28px rgba(2,6,23,.18); display:none; padding:6px;
+  }
+  .save-menu button{
+    width:100%; text-align:left; background:#fff; color:#1f3b73;
+    border:1px solid transparent; border-radius:10px; padding:8px 10px; margin:2px 0;
+  }
+  .save-menu button:hover{ background:#f2f7ff; border-color:#cfe1ff; }
+  .save-dropdown:hover .save-menu,
+  .save-dropdown:focus-within .save-menu{ display:block; }
+
+  .bands-split{flex-wrap:nowrap; overflow-x:auto; gap:14px; padding:0 12px;}
+  .colband{width:var(--col-w)}
+  .band tfoot th{background:#f6f9ff;color:#1f3b73}
+
+  /* ▶ 워터마크 보호 */
+  #watermark{ user-select:none; pointer-events:none; font-weight:700; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1 style="display:flex;align-items:center;gap:10px">
+    자리 배치 프로그램 Ver.1.7.12
+    <span id="watermark" class="muted" style="font-size:.95rem;" data-sig="" draggable="false" aria-hidden="true">신원중학교 미래교육부 공영민 제작</span>
+  </h1>
+
+  <div class="grid">
+    <!-- 좌측: 조건 -->
+    <section class="card" id="condCard">
+      <h2>🔧 조건</h2>
+      <div class="row">
+        <label><h3><b>산만한 학생 간 최소 거리</b></h3></label>
+        <input id="inpMinNoise" type="number" min="1" max="10" value="2" />
+      </div>
+
+      <!-- 멀리 떨어져야 하는 학생 -->
+      <div class="pair-block">
+        <h4 class="compact-title">↔️ 멀리 떨어져야 하는 학생 (최소 4칸 이상)</h4>
+        <p class="small muted">여러 쌍을 추가할 수 있습니다. 각 쌍은 최소 4칸 이상 떨어지도록 배치됩니다.</p>
+        <div class="toolbar" style="margin-bottom:4px">
+          <button class="ghost" id="btnAddFarPair">➕ 쌍 추가</button>
+          <button class="warn" id="btnRemoveFarPair">🗑 선택 삭제</button>
+        </div>
+        <div id="farPairsWrap">
+          <table id="tblFarPairs">
+            <thead>
+              <tr>
+                <th><input type="checkbox" id="chkFarAll"></th>
+                <th>번호</th>
+                <th>학생 1</th>
+                <th>학생 2</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 함께 붙어 있어야 하는 학생 -->
+      <div class="pair-block">
+        <h4 class="compact-title">🤝 함께 붙어 있어야 하는 학생 (상하좌우·대각선 1칸)</h4>
+        <p class="small muted">여러 쌍을 추가할 수 있습니다. 각 쌍은 상하좌우 또는 대각선으로 1칸 이내에 배치됩니다.</p>
+        <div class="toolbar" style="margin-bottom:4px">
+          <button class="ghost" id="btnAddNearPair">➕ 쌍 추가</button>
+          <button class="warn" id="btnRemoveNearPair">🗑 선택 삭제</button>
+        </div>
+        <div id="nearPairsWrap">
+          <table id="tblNearPairs">
+            <thead>
+              <tr>
+                <th><input type="checkbox" id="chkNearAll"></th>
+                <th>번호</th>
+                <th>학생 1</th>
+                <th>학생 2</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 우측: 학생 테이블 -->
+    <section class="card" id="studentsCard">
+      <div class="header-students">
+        <h2>👥 학생 특성</h2>
+        <div class="btnbar">
+          <button id="btnAddStudent" class="ghost">➕ 학생 추가</button>
+          <button id="btnRemoveSelected" class="warn">🗑 선택 삭제</button>
+          <button id="btnSaveRoster" title="현재 학생 명단과 설정을 저장합니다.">💾 명단 저장</button>
+          <button id="btnListRosters" class="ghost" title="저장된 명단 목록을 엽니다.">📂 저장된 명단 목록</button>
+          <button id="btnImportExcel" class="ghost" title="엑셀/CSV 파일에서 명단을 불러옵니다.">⬆️ 엑셀 가져오기</button>
+          <button id="btnDownloadTemplate" class="ghost" title="엑셀(xlsx) 양식을 내려받습니다.">📄 엑셀 양식</button>
+        </div>
+      </div>
+      <p class="muted"><b>이름과 번호</b>는 직접 수정하거나 <b>엑셀 파일로 업로드</b>할 수 있습니다. <b>성별</b>과 <b>특성</b>은 드롭다운에서 선택할 수 있으며, <b>주변 금지</b>는 쉼표로 구분하여 입력하십시오. <b>고정 좌석</b>은 좌석 번호로 입력하면 됩니다.</p>
+
+      <div class="table-scroll">
+        <table id="tblStudents">
+          <thead>
+            <tr>
+              <th><input type="checkbox" id="chkAllRows"></th>
+              <th>번호</th>
+              <th>이름</th>
+              <th>성별</th>
+              <th>특성</th>
+              <th>주변 금지</th>
+              <th>고정 좌석</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <div class="toolbar" style="margin-top:12px;justify-content:space-between;align-items:center">
+        <div>
+          <button id="btnRules" class="ghost">📘 규칙 설명</button>
+          <button id="btnInit">🔁 배치하기</button>
+        </div>
+      </div>
+      <div id="balanceHint" class="hint" style="display:none;margin-top:8px"></div>
+      <div id="unseated" style="margin-top:8px; display:none" class="hint"></div>
+
+      <input id="fileExcel" type="file" accept=".xlsx,.xls,.csv" style="display:none" />
+    </section>
+
+    <!-- 하단 중앙: 자리 배치 미리보기 -->
+    <section id="layoutSection" class="card full">
+      <div class="layout-controls">
+        <label class="btn-toggle">
+          <input type="checkbox" id="chkSplitColumns">
+          열끼리 띄우기
+        </label>
+        <label class="btn-toggle" title="남성=홀수, 여성=짝수로 선호 배치(불균형 시 완화)">
+          <input type="checkbox" id="chkGenderLock">
+          남녀 자리 고정
+        </label>
+        <button id="btnAddCol" class="btn-toggle" title="열 추가(최대 8열)">열 +</button>
+        <button id="btnRemoveCol" class="btn-toggle" title="열 줄이기(최소 1열)">열 −</button>
+      </div>
+
+      <div class="save-wrap">
+        <div class="save-dropdown">
+          <button id="btnSaveMenu" class="btn-toggle save-trigger" aria-haspopup="true" aria-expanded="false">🖼️ 이미지로 저장</button>
+          <div class="save-menu" role="menu" aria-label="이미지 저장">
+            <button id="btnSavePng" role="menuitem">PNG로 저장</button>
+            <button id="btnSaveJpg" role="menuitem">JPG로 저장</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="layout-head">
+        <h1>🪑 자리 배치도 🪑</h1>
+      </div>
+
+      <div id="layoutContainer">
+        <div id="bands" class="bands"></div>
+        <div class="desk"><h2>교탁</h2></div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<!-- 규칙 설명 모달 -->
+<div id="rulesBackdrop" class="modal-backdrop" aria-hidden="true">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="rulesTitle">
+    <header>
+      <h3 id="rulesTitle">규칙 설명</h3>
+      <button class="close-x" id="btnCloseRules">닫기</button>
+    </header>
+    <div class="muted" style="margin-bottom:6px">현재 설정을 반영하여 요약해 드립니다.</div>
+    <ol class="rules" id="rulesList"></ol>
+  </div>
+</div>
+
+<!-- 저장된 명단 목록 모달 -->
+<div id="rostersBackdrop" class="modal-backdrop" aria-hidden="true">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="rostersTitle">
+    <header>
+      <h3 id="rostersTitle">저장된 명단 목록</h3>
+      <button class="close-x" id="btnCloseRosters">닫기</button>
+    </header>
+    <div class="roster-list" id="rosterList"></div>
+    <div class="muted" style="margin-top:8px">명단을 불러오시면 현재 화면의 학생 명단이 해당 저장본으로 바뀝니다.</div>
+  </div>
+</div>
+
+<!-- 외부 라이브러리 -->
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+
+<script>
+/* ===== 데이터/상태 ===== */
+var DEFAULT_LAYOUT=[[1,2,3,4,5,6],[7,8,9,10,11,12],[13,14,15,16,17,18],[19,20,21,22,23,24],[25,26,27,28,29,30]];
+var DEFAULT_STUDENTS=Array.from({length:30}, function(_,i){ return '학생'+(i+1); });
+var TRAITS=["산만한 학생","조용한 학생","평범한 학생","앞자리 배려","뒷자리 배려"];
+
+var COLS = 6;
+var BASE_ROWS = 5;
+function baseSeatMin(){ return BASE_ROWS * COLS; }
+
+var layout=JSON.parse(JSON.stringify(DEFAULT_LAYOUT));
+var students=DEFAULT_STUDENTS.map(function(n,i){return {no:i+1,name:n,trait:"평범한 학생",gender:"",ban_near:[],fixed_seat:null};});
+var assign={}, farPairs=[];
+var nearPairs=[];
+var splitColumns = false;
+var genderLock = false;
+
+/* ===== 메시지 ===== */
+function msg(text,kind,duration){
+  if(kind===void 0) kind="info";
+  var dur = Number.isFinite(duration) ? duration : 1800;
+  var n=document.createElement("div"); n.className="card";
+  n.style.position="fixed"; n.style.right="16px"; n.style.bottom="16px"; n.style.zIndex="9999";
+  n.style.borderColor=kind==="err"?"var(--err)":kind==="warn"?"var(--warn)":"#d7e0ea";
+  n.innerHTML='<div class="small '+kind+'">'+text+'</div>';
+  document.body.appendChild(n);
+  setTimeout(function(){ try{ n.remove(); }catch(_){ } }, dur);
+}
+
+/* ===== 유틸 ===== */
+function flatten(arr){ return arr.reduce(function(acc,row){ return acc.concat(row); }, []); }
+function shuffle(arr){ var a=arr.slice(); for(var i=a.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=a[i]; a[i]=a[j]; a[j]=t; } return a; }
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g, function(m){
+    return {"&":"&amp;","<":"&lt;","&gt;":">","\"":"&quot;","'":"&#039;"}[m];
+  });
+}
+
+/* ===== 워터마크 보호 ===== */
+var WATERMARK_TEXT = "신원중학교 미래교육부 공영민 제작";
+var WATERMARK_ID = "watermark";
+function simpleHash(s){ var h=0; for(var i=0;i<s.length;i++){ h=(h*31 + s.charCodeAt(i))>>>0; } return h.toString(36); }
+var WATERMARK_SIG = "wm-" + simpleHash(WATERMARK_TEXT);
+function ensureWatermark(){
+  var span = document.getElementById(WATERMARK_ID);
+  if(!span){
+    var h1 = document.querySelector(".wrap h1");
+    if(h1){
+      span = document.createElement("span");
+      span.id = WATERMARK_ID;
+      span.className = "muted";
+      span.style.fontSize = ".95rem";
+      span.setAttribute("draggable","false");
+      span.setAttribute("aria-hidden","true");
+      h1.appendChild(span);
+    }else{ return; }
+  }
+  if(span.textContent !== WATERMARK_TEXT) span.textContent = WATERMARK_TEXT;
+  if(span.dataset.sig !== WATERMARK_SIG) span.dataset.sig = WATERMARK_SIG;
+  span.setAttribute("contenteditable","false");
+  span.style.userSelect = "none";
+  span.style.pointerEvents = "none";
+}
+function watchWatermark(){
+  ensureWatermark();
+  var wm = document.getElementById(WATERMARK_ID);
+  if(!wm) return;
+  var obsChar = new MutationObserver(function(muts){
+    var tampered = muts.some(function(m){return m.type==="characterData"||m.type==="childList"||m.type==="attributes";});
+    if(tampered){ ensureWatermark(); }
+  });
+  obsChar.observe(wm, {subtree:true, childList:true, characterData:true, attributes:true});
+  var obsDoc = new MutationObserver(function(){
+    if(!document.getElementById(WATERMARK_ID)){ ensureWatermark(); }
+  });
+  obsDoc.observe(document.documentElement || document.body, {childList:true, subtree:true});
+}
+
+/* ===== 좌석 번호 재구성 ===== */
+function rebuildLayoutIds(){
+  var neededSeats = Math.max(baseSeatMin(), students.length);
+  var rows = Math.max(BASE_ROWS, Math.ceil(neededSeats / COLS));
+  layout = [];
+  var id=1;
+  for(var r=0;r<rows;r++){
+    var row=[];
+    for(var c=0;c<COLS;c++){ row.push(id++); }
+    layout.push(row);
+  }
+}
+function setDynamicColWidth(){
+  var cw = (COLS>=7 ? 140 : 160);
+  document.documentElement.style.setProperty('--col-w', cw+'px');
+}
+
+/* ===== 좌표/도우미 ===== */
+function seatCoords(){
+  var map={}, rev={};
+  for(var r=0;r<layout.length;r++){
+    for(var c=0;c<layout[r].length;c++){
+      var sid=layout[r][c];
+      map[sid]={r:r,c:c};
+      rev[r+','+c]=sid;
+    }
+  }
+  return {byId:map, byRC:rev, rows:layout.length, cols:COLS};
+}
+function manhattan(a,b){ return Math.abs(a.r-b.r)+Math.abs(a.c-b.c); }
+function chebyshev(a,b){ return Math.max(Math.abs(a.r-b.r), Math.abs(a.c-b.c)); }
+function adjacents(rc, all){
+  var dirs=[[1,0],[-1,0],[0,1],[0,-1]];
+  var out=[];
+  for(var i=0;i<dirs.length;i++){
+    var nr=rc.r+dirs[i][0], nc=rc.c+dirs[i][1];
+    var sid = all.byRC[nr+','+nc];
+    if(sid) out.push({r:nr,c:nc,sid:sid});
+  }
+  return out;
+}
+/* ▶ 대각선 포함 8방향 인접 */
+function adjacents8(rc, all){
+  var out=[];
+  for(var dr=-1; dr<=1; dr++){
+    for(var dc=-1; dc<=1; dc++){
+      if(dr===0 && dc===0) continue;
+      var nr=rc.r+dr, nc=rc.c+dc;
+      var sid = all.byRC[nr+','+nc];
+      if(sid) out.push({r:nr,c:nc,sid:sid});
+    }
+  }
+  return out;
+}
+function getStudentMap(){ var m={}; students.forEach(function(s){ m[s.name]=s; }); return m; }
+function isNoisy(s){ return s && s.trait==="산만한 학생"; }
+function isQuiet(s){ return s && s.trait==="조용한 학생"; }
+function isFrontPref(s){ return s && s.trait==="앞자리 배려"; }
+function isBackPref(s){ return s && s.trait==="뒷자리 배려"; }
+function readMinNoise(){ var el=document.getElementById('inpMinNoise'); var v=Number(el && el.value || 2); if(!Number.isFinite(v)||v<1) v=2; return v; }
+function parityWanted(name){
+  if(!genderLock) return null;
+  var g=(getStudentMap()[name]||{}).gender;
+  if(g==="남성") return 1; // 홀수
+  if(g==="여성") return 0; // 짝수
+  return null;
+}
+function parityOk(name, sid){
+  var w = parityWanted(name);
+  return (w===null) ? true : (sid%2===w);
+}
+
+/* ===== 제약 정리 ===== */
+function sanitizeConstraints(){
+  var smap=getStudentMap(), seat=seatCoords();
+  var newNear=[], newFar=[];
+  var seenNear=new Set(), seenFar=new Set();
+
+  function validName(n){ return !!(n && smap[n]); }
+
+  /* ▶ 함께 붙어: 고정좌석이면 체비쇼프 1칸(대각 포함)만 통과 */
+  nearPairs.forEach(function(p){
+    if(!p || !validName(p.a) || !validName(p.b) || p.a===p.b) return;
+    var key=[p.a,p.b].sort().join('|'); if(seenNear.has(key)) return; seenNear.add(key);
+    var sa=smap[p.a].fixed_seat, sb=smap[p.b].fixed_seat;
+    if(Number.isInteger(sa) && Number.isInteger(sb)){
+      var rcA=seat.byId[sa], rcB=seat.byId[sb];
+      if(!rcA || !rcB || chebyshev(rcA,rcB)!==1){ return; }
+    }
+    newNear.push({a:p.a,b:p.b});
+  });
+
+  newFar=[];
+  farPairs.forEach(function(p){
+    if(!p || !validName(p.a) || !validName(p.b) || p.a===p.b) return;
+    var key=[p.a,p.b].sort().join('|'); if(seenFar.has(key)) return; seenFar.add(key);
+    var sa=smap[p.a].fixed_seat, sb=smap[p.b].fixed_seat;
+    if(Number.isInteger(sa) && Number.isInteger(sb)){
+      var rcA=seat.byId[sa], rcB=seat.byId[sb];
+      if(rcA && rcB){ var d=chebyshev(rcA,rcB); if(d<4){ return; } }
+    }
+    newFar.push({a:p.a,b:p.b});
+  });
+
+  return {near:newNear, far:newFar};
+}
+
+/* ===== 검증/보조 ===== */
+function findSeatOf(currentAssign, name){
+  for(var sid in currentAssign){ if(currentAssign[sid]===name) return Number(sid); }
+  return null;
+}
+function cleanAssign(a){ var out={}; for(var k in a){ if(a[k]) out[k]=a[k]; } return out; }
+
+/* ===== 핵심: 배치 알고리즘 ===== */
+function assignWithConstraints(){
+  try{
+    var seat = seatCoords();
+    var smap = getStudentMap();
+    var N = students.length;
+    var allSeats = flatten(layout);
+    var activeSeats = allSeats.slice(0, N);
+
+    var a = {};
+
+    /* 1) 고정 좌석 */
+    students.forEach(function(s){
+      if(Number.isInteger(s.fixed_seat) && activeSeats.indexOf(s.fixed_seat)>-1){
+        a[s.fixed_seat] = s.name;
+      }
+    });
+
+    /* 2) 쌍 제약 */
+    var cons = sanitizeConstraints();
+
+    function freeSeats(){ return activeSeats.filter(function(sid){ return !a[sid]; }); }
+    function isSeated(name){ return findSeatOf(a, name)!==null; }
+
+    /* ▶ 인접 좌석 선택: 8방향 + 성별 무작위 우선 */
+    function pickAdjSeatFor(baseSid, targetName){
+      var want = parityWanted(targetName);
+      var adjSids = adjacents8(seat.byId[baseSid], seat).map(function(x){return x.sid;});
+      var cand = adjSids.filter(function(sid){ return activeSeats.indexOf(sid)>-1 && !a[sid]; });
+      if(!cand.length) return null;
+
+      var prefer = cand.filter(function(sid){ return want===null || (sid%2===want); });
+      var others = cand.filter(function(sid){ return !(want===null || (sid%2===want)); });
+
+      var pool = prefer.length ? prefer : others;
+      pool = shuffle(pool);
+      return pool[0] || null;
+    }
+
+    function placeNear(aName,bName){
+      var sa=findSeatOf(a,aName), sb=findSeatOf(a,bName);
+      if(sa && sb){ return chebyshev(seat.byId[sa], seat.byId[sb])===1; }
+      if(sa && !sb){
+        var dst = pickAdjSeatFor(sa, bName);
+        if(dst!=null && !isSeated(bName)){ a[dst]=bName; return true; }
+        return false;
+      }
+      if(!sa && sb){
+        var dst2 = pickAdjSeatFor(sb, aName);
+        if(dst2!=null && !isSeated(aName)){ a[dst2]=aName; return true; }
+        return false;
+      }
+      // 둘 다 미배치: 시작 좌석과 인접 순회에도 랜덤성 부여(8방향)
+      var frees=shuffle(freeSeats()); if(!frees.length) return false;
+      var set=new Set(frees);
+      for(var k=0;k<frees.length;k++){
+        var s1=frees[k], rc=seat.byId[s1];
+        var ad=shuffle(adjacents8(rc, seat));
+        for(var t=0;t<ad.length;t++){
+          var s2=ad[t].sid;
+          if(!set.has(s2) || a[s1] || a[s2]) continue;
+          var wa = parityWanted(aName), wb = parityWanted(bName);
+          var opt1_ok = (wa===null || s1%2===wa) && (wb===null || s2%2===wb);
+          var opt2_ok = (wa===null || s2%2===wa) && (wb===null || s1%2===wb);
+          if(opt1_ok){ a[s1]=aName; a[s2]=bName; return true; }
+          if(opt2_ok){ a[s1]=bName; a[s2]=aName; return true; }
+          if(wa===null && wb===null){
+            if(Math.random()<0.5){ a[s1]=aName; a[s2]=bName; } else { a[s1]=bName; a[s2]=aName; }
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+    cons.near.forEach(function(p){ placeNear(p.a,p.b); });
+
+    /* ✅ ‘멀리 떨어져’는 성별 홀짝을 우선(필수) */
+    function placeFar(aName,bName){
+      var sa=findSeatOf(a,aName), sb=findSeatOf(a,bName);
+      var frees=freeSeats();
+
+      if(sa && !sb){
+        var cand = frees.filter(function(s){ return parityOk(bName, s); });
+        if(!cand.length) return false;
+        cand = shuffle(cand);
+        var best=null, bd=-1;
+        for(var i=0;i<cand.length;i++){
+          var s2=cand[i]; var d=chebyshev(seat.byId[sa], seat.byId[s2]);
+          if(d>bd){ bd=d; best=s2; }
+        }
+        if(best!=null && !isSeated(bName)){ a[best]=bName; return true; }
+        return false;
+      }
+
+      if(!sa && sb){
+        var cand2 = frees.filter(function(s){ return parityOk(aName, s); });
+        if(!cand2.length) return false;
+        cand2 = shuffle(cand2);
+        var best2=null, bd2=-1;
+        for(var j=0;j<cand2.length;j++){
+          var s1=cand2[j]; var d2=chebyshev(seat.byId[sb], seat.byId[s1]);
+          if(d2>bd2){ bd2=d2; best2=s1; }
+        }
+        if(best2!=null && !isSeated(aName)){ a[best2]=aName; return true; }
+        return false;
+      }
+
+      if(sa && sb){
+        var dCur=chebyshev(seat.byId[sa], seat.byId[sb]);
+        return dCur>=4;
+      }
+
+      if(!sa && !sb){
+        var bestPair=null, bd3=-1;
+        frees = shuffle(frees);
+        for(var x=0;x<frees.length;x++){
+          for(var y=x+1;y<frees.length;y++){
+            var sA=frees[x], sB=frees[y];
+            var opt1 = parityOk(aName, sA) && parityOk(bName, sB);
+            var opt2 = parityOk(aName, sB) && parityOk(bName, sA);
+            if(!opt1 && !opt2) continue;
+            var dist=chebyshev(seat.byId[sA], seat.byId[sB]);
+            if(dist>bd3){ bd3=dist; bestPair=[sA,sB, opt1 ? 1 : 2]; }
+          }
+        }
+        if(bestPair && !isSeated(aName) && !isSeated(bName)){
+          if(bestPair[2]===1){ a[bestPair[0]]=aName; a[bestPair[1]]=bName; }
+          else{ a[bestPair[0]]=bName; a[bestPair[1]]=aName; }
+          return true;
+        }
+        return false;
+      }
+    }
+    cons.far.forEach(function(p){ placeFar(p.a,p.b); });
+
+    /* 3) 산만한 학생 우선 배치 */
+    var noisy = students.filter(isNoisy).map(function(s){return s.name;})
+                  .filter(function(nm){ return !Object.values(a).includes(nm); });
+    noisy.forEach(function(nm){
+      var frees=freeSeats(); if(!frees.length) return;
+      var best=null, bestScore=-1e9;
+      for(var i=0;i<frees.length;i++){
+        var sid=frees[i], rc=seat.byId[sid];
+        var distMin=Infinity;
+        for(var sid2 in a){
+          var nm2=a[sid2];
+          if(isNoisy(smap[nm2])){
+            var d=chebyshev(rc, seat.byId[sid2]);
+            if(d<distMin) distMin=d;
+          }
+        }
+        if(!isFinite(distMin)) distMin=10;
+        var sc=distMin*3 + (Math.random()*0.01);
+
+        /* ▶ ban_near: 대각선 포함(8방향)로 체크 */
+        var banned = (smap[nm].ban_near||[]);
+        var adj8 = adjacents8(rc, seat).map(function(x){return a[x.sid];}).filter(Boolean);
+        if(banned.some(function(x){return adj8.includes(x);})){ sc -= 100; }
+
+        /* ▶ 성별 선호 */
+        if(genderLock && smap[nm].gender){
+          var ok=(smap[nm].gender==="남성" && sid%2===1) || (smap[nm].gender==="여성" && sid%2===0);
+          if(ok) sc += 1.5;
+        }
+        if(sc>bestScore){ bestScore=sc; best=sid; }
+      }
+      if(best!=null && !isSeated(nm)) a[best]=nm;
+    });
+
+    /* 4) 나머지 */
+    var rest = students.map(function(s){return s.name;})
+      .filter(function(nm){ return !Object.values(a).includes(nm); });
+    rest = shuffle(rest);
+
+    function scoreSeatFor(name, sid){
+      var sc=0, rc=seat.byId[sid], st=smap[name];
+      if(genderLock && st.gender){
+        var ok=(st.gender==="남성" && sid%2===1) || (st.gender==="여성" && sid%2===0);
+        if(ok) sc += 1.2; else sc -= 0.2;
+      }
+      if(isFrontPref(st)) sc += (rc.r<=1 ? 1.5 : 0);
+      if(isBackPref(st))  sc += (rc.r>=seat.rows-2 ? 1.5 : 0);
+
+      /* ▶ 조용 학생의 ‘산만 이웃 회피’ 판정도 8방향 */
+      if(isQuiet(st)){
+        var adj8 = adjacents8(rc, seat);
+        var noisyAround = adj8.some(function(x){ var nm=a[x.sid]; return nm && isNoisy(smap[nm]); });
+        sc += noisyAround ? -0.8 : 0.6;
+      }
+
+      /* ▶ ban_near도 8방향 */
+      var banned = (st.ban_near||[]);
+      var adjNames8 = adjacents8(rc, seat).map(function(x){return a[x.sid];}).filter(Boolean);
+      if(banned.some(function(x){return adjNames8.includes(x);})){ sc -= 5; }
+
+      /* ▶ 산만-산만 최소거리(소프트) */
+      if(isNoisy(st)){
+        var minNoise = readMinNoise();
+        var minD = Infinity;
+        for(var sid2 in a){
+          var nm2=a[sid2]; if(isNoisy(smap[nm2])){
+            var d=chebyshev(rc, seat.byId[sid2]); if(d<minD) minD=d;
+          }
+        }
+        if(!isFinite(minD)) minD=10;
+        if(minD<minNoise) sc -= (minNoise-minD)*2;
+        else sc += 0.5;
+      }
+
+      sc += (Math.random()-0.5)*0.01;
+      return sc;
+    }
+
+    rest.forEach(function(nm){
+      var frees=freeSeats(); if(!frees.length) return;
+      var best=null, bs=-1e9;
+      for(var i=0;i<frees.length;i++){
+        var sid=frees[i];
+        var sc=scoreSeatFor(nm, sid);
+        if(sc>bs){ bs=sc; best=sid; }
+      }
+      if(best!=null && !isSeated(nm)) a[best]=nm;
+    });
+
+    return { ok: true, assign: cleanAssign(a) };
+  }catch(e){
+    console.error(e);
+    return { ok:false, reason:e && e.message ? e.message : "unknown" };
+  }
+}
+
+/* ===== 배치 검증: 표시 숨김 ===== */
+function validateAssignment(){ return { nearBad:0, farBad:0, noisyBad:0, banBad:0, genderNote:0 }; }
+function showValidation(){
+  var hint=document.getElementById('balanceHint');
+  if(hint) hint.style.display='none';
+}
+
+/* ===== 미리보기 렌더 ===== */
+function displayLabel(name){
+  if(!name) return "";
+  var noMap={}; students.forEach(function(s){noMap[s.name]=s.no;});
+  var no=noMap[name]; return (no?no+' ':'')+name;
+}
+function renderLayoutView(){
+  var bandsWrap=document.getElementById("bands"); if(!bandsWrap) return;
+  bandsWrap.innerHTML="";
+  var H=layout.length, fixedMap={}; students.forEach(function(s){ if(Number.isInteger(s.fixed_seat)) fixedMap[s.name]=s.fixed_seat; });
+
+  var seatsAll = flatten(layout);
+  var N = students.length;
+
+  var occupySet = new Set(Object.keys(assign).map(function(k){return Number(k);}));
+  var activeSet = new Set(seatsAll.slice(0,N).concat(Array.from(occupySet)));
+
+  function makeSeatBox(sid, nm){
+    var box=document.createElement("div");
+    box.className="seatcell";
+    if(sid){
+      var label=nm?displayLabel(nm):"";
+      box.innerHTML = '<div class="sid">'+sid+'</div>'+(nm?('<div class="label">'+label+'</div>'):'');
+      var isLockedOccupant = (nm && fixedMap[nm]===sid);
+      box.dataset.sid = sid || "";
+
+      box.addEventListener("dragover", onDragOver);
+      box.addEventListener("dragleave", onDragLeave);
+      box.addEventListener("drop", onDrop);
+
+      if(nm && !isLockedOccupant){
+        box.setAttribute("draggable","true");
+        box.addEventListener("dragstart", onDragStart);
+        box.addEventListener("dragend", onDragEnd);
+      }else{
+        box.setAttribute("draggable","false");
+      }
+
+      if(!activeSet.has(sid) || isLockedOccupant){
+        box.classList.add("lock");
+      }
+    }
+    return box;
+  }
+
+  var useSplit = splitColumns;
+
+  if(useSplit){
+    bandsWrap.classList.add("bands-split");
+    for(var col=0; col<COLS; col++){
+      var bandDiv=document.createElement("div"); bandDiv.className="band colband";
+      var table=document.createElement("table");
+      var tbody=document.createElement("tbody");
+      for(var r=H-1;r>=0;r--){
+        var tr=document.createElement("tr");
+        var sid=(layout[r][col]!==undefined?layout[r][col]:null);
+        var nm=sid?(assign[sid]||""):"";
+        var td=document.createElement("td");
+        var box=makeSeatBox(sid,nm);
+        td.appendChild(box); tr.appendChild(td); tbody.appendChild(tr);
+      }
+      table.appendChild(tbody);
+      var tfoot=document.createElement("tfoot");
+      var trHead=document.createElement("tr"); trHead.className="col-head";
+      var th=document.createElement("th"); th.textContent='열 '+(col+1);
+      trHead.appendChild(th); tfoot.appendChild(trHead); table.appendChild(tfoot);
+      bandDiv.appendChild(table); bandsWrap.appendChild(bandDiv);
+    }
+  }else{
+    bandsWrap.classList.remove("bands-split");
+    var bandDefs=[];
+    for(var start=0; start<COLS; start+=2){
+      var pair = [start, start+1].filter(function(c){return c<COLS;});
+      bandDefs.push({cols: pair, headCols: pair.map(function(c){return '열 '+(c+1);})});
+    }
+    for(var b=0;b<bandDefs.length;b++){
+      var band=bandDefs[b];
+      var bandDiv2=document.createElement("div");
+      bandDiv2.className = (band.cols.length===1) ? "band colband" : "band pairband";
+
+      var table2=document.createElement("table");
+      var tbody2=document.createElement("tbody");
+      for(var r3=H-1;r3>=0;r3--){
+        var tr2=document.createElement("tr");
+        for(var x=0;x<band.cols.length;x++){
+          var c=band.cols[x];
+          var sid2=(layout[r3][c]!==undefined?layout[r3][c]:null);
+          var nm2=sid2?(assign[sid2]||""):"";
+          var td2=document.createElement("td");
+          var box2=makeSeatBox(sid2,nm2);
+          td2.appendChild(box2); tr2.appendChild(td2);
+        }
+        tbody2.appendChild(tr2);
+      }
+      table2.appendChild(tbody2);
+      var tfoot2=document.createElement("tfoot");
+      var tr3=document.createElement("tr"); tr3.className="col-head";
+      for(var k=0;k<band.cols.length;k++){
+        var th2=document.createElement("th"); th2.textContent=band.headCols[k]; tr3.appendChild(th2);
+      }
+      tfoot2.appendChild(tr3); table2.appendChild(tfoot2);
+      bandDiv2.appendChild(table2); bandsWrap.appendChild(bandDiv2);
+    }
+  }
+  setDynamicColWidth();
+}
+
+/* ===== DnD 교환/이동 ===== */
+var dragSrcSid=null;
+function onDragStart(e){
+  var sid = Number(this.dataset.sid || 0);
+  dragSrcSid = sid || null;
+  this.classList.add("dragging");
+  e.dataTransfer.effectAllowed = "move";
+}
+function onDragEnd(){
+  this.classList.remove("dragging");
+  document.querySelectorAll(".seatcell.drop-ok,.seatcell.drop-bad").forEach(function(el){
+    el.classList.remove("drop-ok"); el.classList.remove("drop-bad");
+  });
+}
+function onDragOver(e){
+  e.preventDefault();
+  if(!dragSrcSid) return;
+  var targetSidEl=this; var sid = Number(targetSidEl.dataset.sid || 0);
+
+  var fixedMap={}; students.forEach(function(s){ if(Number.isInteger(s.fixed_seat)) fixedMap[s.name]=s.fixed_seat; });
+  var A=assign[dragSrcSid], B=assign[sid];
+  var lockedA = A && fixedMap[A]===dragSrcSid;
+  var lockedB = B && fixedMap[B]===sid;
+
+  targetSidEl.classList.remove("drop-ok","drop-bad");
+  if(lockedA || lockedB){ targetSidEl.classList.add("drop-bad"); return; }
+
+  targetSidEl.classList.add("drop-ok");
+}
+function onDragLeave(){ this.classList.remove("drop-ok"); this.classList.remove("drop-bad"); }
+function onDrop(e){
+  e.preventDefault();
+  var dstSid = Number(this.dataset.sid || 0);
+  if(!dragSrcSid || !dstSid || dragSrcSid===dstSid) return;
+
+  var fixedMap={}; students.forEach(function(s){ if(Number.isInteger(s.fixed_seat)) fixedMap[s.name]=s.fixed_seat; });
+  var A=assign[dragSrcSid], B=assign[dstSid];
+  var lockedA = A && fixedMap[A]===dragSrcSid;
+  var lockedB = B && fixedMap[B]===dstSid;
+  if(lockedA || lockedB){ msg("고정 좌석은 이동할 수 없습니다.","warn"); return; }
+
+  var newAssign = Object.assign({}, assign);
+  newAssign[dragSrcSid]=B||undefined; // 이동/교환 겸용
+  newAssign[dstSid]=A||undefined;
+
+  assign=cleanAssign(newAssign);
+  renderLayoutView();
+  showValidation();
+  msg(B ? "좌석을 교환했습니다." : "좌석을 이동했습니다.","ok");
+}
+
+/* ===== 학생/쌍 렌더 ===== */
+function renderStudents(){
+  var tb=document.querySelector("#tblStudents tbody"); if(!tb)return;
+  tb.innerHTML="";
+  students.forEach(function(s,idx){
+    var tr=document.createElement("tr");
+    var fixVal = (Number.isInteger(s.fixed_seat) && s.fixed_seat>=1) ? s.fixed_seat : "";
+    var banStr = (s.ban_near||[]).join(', ');
+    tr.innerHTML =
+      '<td><input type="checkbox" data-idx="'+idx+'" class="rowSel"></td>'+
+      '<td contenteditable="true" spellcheck="false" data-idx="'+idx+'" data-field="no" class="namecell" title="'+(s.no||idx+1)+'">'+(s.no||idx+1)+'</td>'+
+      '<td contenteditable="true" spellcheck="false" data-idx="'+idx+'" data-field="name" class="namecell" title="'+escapeHtml(s.name)+'">'+escapeHtml(s.name)+'</td>'+
+      '<td><select data-idx="'+idx+'" data-field="gender">'+
+        '<option value="">(선택없음)</option>'+
+        '<option value="남성" '+(s.gender==="남성"?'selected':'')+'>남성</option>'+
+        '<option value="여성" '+(s.gender==="여성"?'selected':'')+'>여성</option>'+
+      '</select></td>'+
+      '<td><select data-idx="'+idx+'" data-field="trait">'+
+        TRAITS.map(function(t){return '<option value="'+t+'" '+(s.trait===t?'selected':'')+'>'+t+'</option>';}).join("")+
+      '</select></td>'+
+        '<td><input type="text" data-idx="'+idx+'" data-field="ban_near" placeholder="예: 학생3, 학생7" value="'+banStr.replace(/"/g,'&quot;')+'"></td>'+
+      '<td><input type="number" data-idx="'+idx+'" data-field="fixed_seat" min="1" value="'+fixVal+'"></td>';
+    tb.appendChild(tr);
+  });
+
+  tb.querySelectorAll('td[contenteditable="true"]').forEach(function(td){
+    td.addEventListener('blur', function(){
+      var i=parseInt(td.dataset.idx,10), field=td.dataset.field, val=td.textContent.trim();
+      if(field==='no'){
+        var n=Number(val); if(!Number.isInteger(n)||n<=0){ td.textContent=students[i].no||i+1; msg('번호는 1 이상의 정수여야 합니다.','warn'); return; }
+        students[i].no=n;
+      }else if(field==='name'){
+        if(!val){ td.textContent=students[i].name; return; }
+        var dup = students.some(function(st,si){return si!==i && st.name===val;});
+        if(dup){ msg('이름이 중복됩니다.','warn'); td.textContent=students[i].name; return; }
+        students[i].name=val;
+      }
+    });
+  });
+  tb.querySelectorAll('select,input[type="text"],input[type="number"]').forEach(function(el){
+    el.addEventListener('change',function(){
+      var i=parseInt(el.dataset.idx,10), field=el.dataset.field;
+      if(field==='gender') students[i].gender=el.value;
+      else if(field==='trait') students[i].trait=el.value;
+      else if(field==='ban_near') students[i].ban_near = el.value.split(',').map(function(x){return x.trim();}).filter(Boolean);
+      else if(field==='fixed_seat'){
+        var v=el.value.trim(); students[i].fixed_seat = v===""? null : (Number.isInteger(Number(v))&&Number(v)>=1? Number(v): null);
+      }
+    });
+  });
+
+  var master=document.getElementById('chkAllRows');
+  if(master){ master.onchange=function(){ document.querySelectorAll('.rowSel').forEach(function(cb){cb.checked=master.checked;}); }; }
+}
+function renderFarPairs(){
+  var tb=document.querySelector("#tblFarPairs tbody"); if(!tb) return;
+  tb.innerHTML="";
+  farPairs.forEach(function(p,idx){
+    var tr=document.createElement("tr");
+    tr.innerHTML =
+      '<td><input type="checkbox" data-idx="'+idx+'" class="farSel"></td>'+
+      '<td>'+(idx+1)+'</td>'+
+      '<td><input type="text" data-idx="'+idx+'" data-field="a" value="'+(p.a||'').replace(/"/g,"&quot;")+'" placeholder="학생 1"></td>'+
+      '<td><input type="text" data-idx="'+idx+'" data-field="b" value="'+(p.b||'').replace(/"/g,"&quot;")+'" placeholder="학생 2"></td>';
+    tb.appendChild(tr);
+  });
+  var chkAll=document.getElementById("chkFarAll");
+  if(chkAll){
+    chkAll.checked=false;
+    chkAll.onchange=function(){document.querySelectorAll(".farSel").forEach(function(c){return c.checked=chkAll.checked;});};
+  }
+  tb.querySelectorAll('input[type="text"]').forEach(function(inp){
+    inp.addEventListener('change',function(){
+      var i=parseInt(inp.dataset.idx,10),f=inp.dataset.field; farPairs[i][f]=inp.value.trim();
+    });
+  });
+}
+function renderNearPairs(){
+  var tb=document.querySelector("#tblNearPairs tbody"); if(!tb) return;
+  tb.innerHTML="";
+  nearPairs.forEach(function(p,idx){
+    var tr=document.createElement("tr");
+    tr.innerHTML =
+      '<td><input type="checkbox" data-idx="'+idx+'" class="nearSel"></td>'+
+      '<td>'+(idx+1)+'</td>'+
+      '<td><input type="text" data-idx="'+idx+'" data-field="a" value="'+(p.a||'').replace(/"/g,'&quot;')+'" placeholder="학생 1"></td>'+
+      '<td><input type="text" data-idx="'+idx+'" data-field="b" value="'+(p.b||'').replace(/"/g,'&quot;')+'" placeholder="학생 2"></td>';
+    tb.appendChild(tr);
+  });
+  var chkAll=document.getElementById("chkNearAll");
+  if(chkAll){
+    chkAll.checked=false;
+    chkAll.onchange=function(){document.querySelectorAll(".nearSel").forEach(function(c){return c.checked=chkAll.checked;});};
+  }
+  tb.querySelectorAll('input[type="text"]').forEach(function(inp){
+    inp.addEventListener('change',function(){
+      var i=parseInt(inp.dataset.idx,10),f=inp.dataset.field; nearPairs[i][f]=inp.value.trim();
+    });
+  });
+}
+
+/* ===== 엑셀: 양식/가져오기 ===== */
+function normalizeTrait(t){
+  var s = String(t||'').trim();
+  if(TRAITS.indexOf(s)>-1) return s;
+  if(/산만|시끄러/i.test(s)) return "산만한 학생";
+  if(/조용/i.test(s)) return "조용한 학생";
+  if(/앞자리/i.test(s)) return "앞자리 배려";
+  if(/뒷자리|뒤자리/i.test(s)) return "뒷자리 배려";
+  return "평범한 학생";
+}
+function normalizeGender(g){
+  var s=String(g||'').trim();
+  if(/남|male|boy/i.test(s)) return "남성";
+  if(/여|female|girl/i.test(s)) return "여성";
+  return "";
+}
+function downloadTemplate(){
+  try{
+    var wsData=[["번호","이름","성별","특성","주변 금지","고정 좌석"],[1,"학생1","남성","평범한 학생","",""],[2,"학생2","여성","평범한 학생","",""]];
+    var ws=XLSX.utils.aoa_to_sheet(wsData);
+    var wb=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb,ws,"양식");
+    XLSX.writeFile(wb,"자리배치_엑셀_양식(번호,이름,성별,특성,주변금지,고정좌석).xlsx");
+    msg("엑셀(xlsx) 양식을 내려받았습니다.","ok");
+  }catch(e){ console.error(e); msg("엑셀(xlsx) 양식 생성 중 문제가 발생했습니다.","err"); }
+}
+function importExcel(){
+  var inp = document.getElementById('fileExcel');
+  if(!inp) return;
+  inp.value = '';
+  inp.click();
+}
+document.addEventListener('change', async function(e){
+  var inp = e.target;
+  if(!(inp && inp.id==='fileExcel' && inp.files && inp.files[0])) return;
+  var file = inp.files[0];
+  try{
+    if(file.name.toLowerCase().endsWith('.csv')){
+      var text = await file.text();
+      var rows = text.split(/\r?\n/).filter(Boolean).map(function(line){
+        var out=[]; var cur=''; var inQ=false;
+        for(var i=0;i<line.length;i++){
+          var ch=line[i];
+          if(ch=='"'){ if(inQ && line[i+1]=='"'){ cur+='"'; i++; } else inQ=!inQ; }
+          else if(ch===',' && !inQ){ out.push(cur); cur=''; }
+          else{ cur+=ch; }
+        }
+        out.push(cur);
+        return out.map(function(s){return s.trim();});
+      });
+      if(rows.length<2){ msg('CSV에 데이터가 없습니다.','warn'); return; }
+      var header = rows[0];
+      var idxNo = header.findIndex(function(h){return /번호/i.test(h);});
+      var idxName = header.findIndex(function(h){return /이름/i.test(h);});
+      var idxTrait = header.findIndex(function(h){return /특성/i.test(h);});
+      var idxGender = header.findIndex(function(h){return /성별/i.test(h);});
+      var idxBan = header.findIndex(function(h){return /주변\s*금지/i.test(h);});
+      var idxFix = header.findIndex(function(h){return /고정\s*좌석/i.test(h);});
+      var body = rows.slice(1);
+
+      var parsed = body.map(function(r){
+        var no   = idxNo>=0 ? Number(r[idxNo]) : null;
+        var name = idxName>=0 ? r[idxName] : (r[1]||'');
+        var trait= (idxTrait>=0 ? r[idxTrait] : '평범한 학생') || '평범한 학생';
+        var gender = (idxGender>=0 ? r[idxGender] : '') || '';
+        var ban  = idxBan>=0 ? (r[idxBan]||'') : '';
+        var fix  = idxFix>=0 ? r[idxFix] : '';
+        var fnum = Number(String(fix).trim());
+        var fixedSeat = (Number.isInteger(fnum) && fnum >= 1) ? fnum : null;
+        return {no:no, name:name, trait:trait, gender:normalizeGender(gender), ban_near: ban.split(',').map(function(x){return x.trim();}).filter(Boolean), fixed_seat: fixedSeat};
+      }).filter(function(x){return x.name && x.name.trim().length>0;})
+      .map(function(x,i){
+        return { no: Number.isInteger(Number(x.no))&&Number(x.no)>0? Number(x.no):(i+1),
+                 name: x.name.trim(), trait: normalizeTrait(x.trait),
+                 gender: normalizeGender(x.gender), ban_near: x.ban_near,
+                 fixed_seat: x.fixed_seat };
+      });
+
+      if(parsed.length===0){ msg('가져올 학생이 없습니다.','warn'); return; }
+      students = parsed;
+      rebuildLayoutIds(); runSeating(); renderStudents();
+      msg('CSV에서 명단을 불러왔습니다.','ok');
+    }else{
+      var data = await file.arrayBuffer();
+      var wb = XLSX.read(data, {type:'array'});
+      var ws = wb.Sheets[wb.SheetNames[0]];
+      var json = XLSX.utils.sheet_to_json(ws, {header:1, raw:false});
+      if(json.length<2){ msg('엑셀에 데이터가 없습니다.','warn'); return; }
+      var header2 = json[0].map(function(h){return String(h||'').trim();});
+      var idxNo2   = header2.findIndex(function(h){return /번호/i.test(h);});
+      var idxName2 = header2.findIndex(function(h){return /이름/i.test(h);});
+      var idxTrait2= header2.findIndex(function(h){return /특성/i.test(h);});
+      var idxGender2= header2.findIndex(function(h){return /성별/i.test(h);});
+      var idxBan2  = header2.findIndex(function(h){return /주변\s*금지/i.test(h);});
+      var idxFix2  = header2.findIndex(function(h){return /고정\s*좌석/i.test(h);});
+      var body2 = json.slice(1);
+
+      var parsed2 = body2.map(function(r){
+        var no    = idxNo2>=0 ? Number(r[idxNo2]) : null;
+        var name  = idxName2>=0 ? (r[idxName2]||'') : (r[1]||'');
+        var trait = (idxTrait2>=0 ? (r[idxTrait2]||'평범한 학생') : '평범한 학생');
+        var gender= (idxGender2>=0 ? (r[idxGender2]||'') : '');
+        var ban   = idxBan2>=0 ? (r[idxBan2]||'') : '';
+        var fix   = idxFix2>=0 ? (r[idxFix2]||'') : '';
+        var fnum  = Number(String(fix).trim());
+        var fixedSeat = (Number.isInteger(fnum) && fnum >= 1) ? fnum : null;
+        return {no:no, name:name, trait:trait, gender:normalizeGender(gender), ban_near: String(ban).split(',').map(function(x){return String(x).trim();}).filter(Boolean), fixed_seat: fixedSeat};
+      }).filter(function(x){return x.name && String(x.name).trim().length>0;})
+      .map(function(x,i){
+        return { no: Number.isInteger(Number(x.no))&&Number(x.no)>0? Number(x.no):(i+1),
+                 name: String(x.name).trim(), trait: normalizeTrait(x.trait),
+                 gender: normalizeGender(x.gender), ban_near: x.ban_near,
+                 fixed_seat: x.fixed_seat };
+      });
+
+      if(parsed2.length===0){ msg('가져올 학생이 없습니다.','warn'); return; }
+      students = parsed2;
+      rebuildLayoutIds(); runSeating(); renderStudents();
+      msg('엑셀에서 명단을 불러왔습니다.','ok');
+    }
+  }catch(err){
+    console.error(err);
+    msg('엑셀/CSV 가져오는 중 오류가 발생했습니다.','err');
+  }
+});
+
+/* ===== 규칙 설명 모달 ===== */
+function buildRulesList(){
+  var list = document.getElementById('rulesList');
+  if(!list) return;
+  var items = [
+    "산만한 학생들은 ‘산만한 학생 간 최소 거리’에 설정된 거리만큼 떨어져서 배치됩니다.",
+    "산만한 학생 주변에는 가급적 조용한 학생들이 배치됩니다. (상하좌우·대각선 1칸 기준)",
+    "앞자리/뒷자리 배려 학생은 교탁 기준으로 앞/뒤 2행에 우선 배치됩니다.",
+    "‘멀리 떨어져야 하는 학생’ 쌍은 최소 4칸 이상 떨어져서 배치됩니다.",
+    "‘함께 붙어 있어야 하는 학생’ 쌍은 상하좌우·대각선으로 1칸 이내에 배치됩니다.",
+    "‘열끼리 띄우기’ 활성화 시 각 열끼리 서로 떨어져서 자리 배치도가 만들어집니다.",
+    "열 추가 및 삭제 시 좌석 번호는 열을 기준으로 재배정됩니다.",
+    "‘남녀 자리 고정’ 활성화 시 남성은 홀수 번호, 여성은 짝수 번호 좌석에 배치되며 성비가 불균형할 경우에는 규칙이 적용되지 않을 수 있습니다",
+    "가끔 '복잡한 제약으로 빠른 배치로 전환했습니다. 필요한 경우 수동 드래그로 조정하세요.'라는 오류가 발생할 수 있습니다. 이 경우, 다시 자리 배치를 시도해 주세요."
+  ];
+  list.innerHTML = '';
+  items.forEach(function(text){
+    var li=document.createElement('li');
+    li.textContent = text;
+    list.appendChild(li);
+  });
+}
+function openRulesModal(){ buildRulesList(); var bd=document.getElementById('rulesBackdrop'); if(!bd) return; bd.style.display='flex'; bd.setAttribute('aria-hidden','false'); }
+function closeRulesModal(){ var bd=document.getElementById('rulesBackdrop'); if(!bd) return; bd.style.display='none'; bd.setAttribute('aria-hidden','true'); }
+
+/* ===== 이미지 저장 ===== */
+function bindImageSave(){
+  function saveAsImage(mime, filename){
+    var target = document.getElementById("layoutContainer");
+    html2canvas(target, { backgroundColor: "#ffffff", scale: window.devicePixelRatio || 1 })
+      .then(function(canvas){
+        var dataUrl = canvas.toDataURL(mime, mime==="image/jpeg" ? 0.92 : undefined);
+        var a = document.createElement("a");
+        a.href = dataUrl; a.download = filename;
+        document.body.appendChild(a); a.click(); a.remove();
+        msg((mime==="image/png"?"PNG":"JPG")+"로 저장했습니다.","ok");
+      })
+      .catch(function(err){ console.error(err); msg("이미지 저장 중 오류가 발생했습니다.","err"); });
+  }
+  var btnPng = document.getElementById("btnSavePng");
+  var btnJpg = document.getElementById("btnSaveJpg");
+  if(btnPng) btnPng.addEventListener("click", function(){ saveAsImage("image/png","자리배치도.png"); });
+  if(btnJpg) btnJpg.addEventListener("click", function(){ saveAsImage("image/jpeg","자리배치도.jpg"); });
+}
+
+/* ===== 명단 저장/불러오기 (간단 버전) ===== */
+function saveRosterFlow() {
+  try {
+    const key = prompt("저장할 명단 이름을 입력하세요", "기본명단");
+    if (!key) return;
+    const data = { students, farPairs, nearPairs, cols: COLS, baseRows: BASE_ROWS, splitColumns, genderLock };
+    localStorage.setItem("seatRoster_" + key, JSON.stringify(data));
+    msg("명단이 '"+key+"' 이름으로 저장되었습니다.","ok");
+  } catch(e) {
+    console.error(e);
+    msg("명단 저장 중 오류가 발생했습니다.","err");
+  }
+}
+function openRostersModal() {
+  try {
+    const wrap = document.getElementById("rostersBackdrop");
+    const list = document.getElementById("rosterList");
+    list.innerHTML = "";
+    const keys=[];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k.startsWith("seatRoster_")) continue;
+      keys.push(k.replace("seatRoster_",""));
+    }
+    if(keys.length===0){
+      list.innerHTML = '<div class="muted" style="padding:10px">저장된 명단이 없습니다.</div>';
+    }else{
+      keys.sort().forEach(function(key){
+        const div = document.createElement("div");
+        div.className = "roster-item";
+        div.innerHTML = `
+          <div><b>${escapeHtml(key)}</b></div>
+          <div>
+            <button class="btn-mini" onclick="loadRoster('${escapeHtml(key)}')">불러오기</button>
+            <button class="btn-mini warn" onclick="deleteRoster('${escapeHtml(key)}')">삭제</button>
+          </div>`;
+        list.appendChild(div);
+      });
+    }
+    wrap.style.display = "flex";
+    wrap.setAttribute("aria-hidden","false");
+  } catch(e) {
+    console.error(e);
+    msg("명단 목록 표시 중 오류가 발생했습니다.","err");
+  }
+}
+function closeRostersModal(){
+  const wrap=document.getElementById("rostersBackdrop");
+  if(wrap){ wrap.style.display="none"; wrap.setAttribute("aria-hidden","true"); }
+}
+function loadRoster(name){
+  try{
+    const data = JSON.parse(localStorage.getItem("seatRoster_" + name));
+    if (!data) { msg("명단을 찾을 수 없습니다.","warn"); return; }
+    students = Array.isArray(data.students) ? data.students : students;
+    farPairs = Array.isArray(data.farPairs) ? data.farPairs : [];
+    nearPairs = Array.isArray(data.nearPairs) ? data.nearPairs : [];
+    COLS = Number.isInteger(data.cols) ? data.cols : COLS;
+    BASE_ROWS = Number.isInteger(data.baseRows) ? data.baseRows : BASE_ROWS;
+    splitColumns = !!data.splitColumns;
+    genderLock = !!data.genderLock;
+
+    document.getElementById("chkSplitColumns").checked = splitColumns;
+    document.getElementById("chkGenderLock").checked = genderLock;
+
+    rebuildLayoutIds();
+    runSeating();
+    renderStudents(); renderFarPairs(); renderNearPairs(); renderLayoutView();
+    closeRostersModal();
+    msg("명단 '"+name+"'을 불러왔습니다.","ok");
+  }catch(e){
+    console.error(e);
+    msg("명단 불러오기 중 오류가 발생했습니다.","err");
+  }
+}
+function deleteRoster(name){
+  if(!confirm("명단 '"+name+"'을 정말 삭제하시겠습니까?")) return;
+  localStorage.removeItem("seatRoster_" + name);
+  msg("명단 '"+name+"'을 삭제했습니다.","ok");
+  openRostersModal();
+}
+
+/* ===== 배치 실행 ===== */
+function runSeating(){
+  var res = assignWithConstraints();
+  if(res && res.ok){
+    assign = cleanAssign(res.assign);
+    renderLayoutView();
+    showValidation();
+  }else{
+    msg("배치 실패: "+(res && res.reason ? res.reason : "원인 불명")+". 규칙을 조정하거나 좌석/열 구성을 바꿔 보세요.", "err", 4200);
+  }
+}
+
+/* ===== UI 바인딩/초기화 ===== */
+function bindUI(){
+  document.getElementById("btnAddStudent").addEventListener("click", function(){
+    var base="학생",idx=1; var set=new Set(students.map(function(s){return s.name;}));
+    while(set.has(base+idx)) idx++;
+    var nextNo = students.length ? Math.max.apply(null, students.map(function(s){return Number(s.no)||0;}))+1 : 1;
+    students.push({no:nextNo,name:base+idx,trait:"평범한 학생",gender:"",ban_near:[],fixed_seat:null});
+    renderStudents();
+  });
+
+  document.getElementById("btnRemoveSelected").addEventListener("click", function(){
+    var sel=Array.from(document.querySelectorAll(".rowSel")).filter(function(c){return c.checked;}).map(function(c){return parseInt(c.dataset.idx,10);});
+    if(sel.length===0){msg("삭제하실 학생을 선택해 주십시오.","warn");return;}
+    sel.sort(function(a,b){return b-a;}).forEach(function(i){students.splice(i,1);});
+    renderStudents();
+  });
+
+  document.getElementById("btnAddFarPair").addEventListener("click", function(){ farPairs.push({a:"",b:""}); renderFarPairs(); });
+  document.getElementById("btnRemoveFarPair").addEventListener("click", function(){
+    var sel=Array.from(document.querySelectorAll(".farSel")).filter(function(c){return c.checked;}).map(function(c){return parseInt(c.dataset.idx,10);});
+    if(sel.length===0){msg("삭제하실 쌍을 선택해 주십시오.","warn");return;}
+    sel.sort(function(a,b){return b-a;}).forEach(function(i){farPairs.splice(i,1);});
+    renderFarPairs();
+  });
+  document.getElementById("btnAddNearPair").addEventListener("click", function(){ nearPairs.push({a:"",b:""}); renderNearPairs(); });
+  document.getElementById("btnRemoveNearPair").addEventListener("click", function(){
+    var sel=Array.from(document.querySelectorAll(".nearSel")).filter(function(c){return c.checked;}).map(function(c){return parseInt(c.dataset.idx,10);});
+    if(sel.length===0){ msg("삭제하실 쌍을 선택해 주십시오.","warn"); return; }
+    sel.sort(function(a,b){return b-a;}).forEach(function(i){nearPairs.splice(i,1);});
+    renderNearPairs();
+  });
+
+  document.getElementById("btnImportExcel").addEventListener("click", importExcel);
+  document.getElementById("btnDownloadTemplate").addEventListener("click", downloadTemplate);
+
+  document.getElementById("btnSaveRoster").addEventListener("click", saveRosterFlow);
+  document.getElementById("btnListRosters").addEventListener("click", openRostersModal);
+  document.getElementById("btnCloseRosters").addEventListener("click", closeRostersModal);
+  var rostersBackdrop = document.getElementById('rostersBackdrop');
+  if(rostersBackdrop){
+    rostersBackdrop.addEventListener('click', function(e){
+      if(e.target === rostersBackdrop) closeRostersModal();
+    });
+  }
+
+  document.getElementById("chkSplitColumns").addEventListener("change",function(e){
+    splitColumns = !!e.target.checked; renderLayoutView();
+  });
+  document.getElementById("chkGenderLock").addEventListener("change",function(e){
+    genderLock = !!e.target.checked; runSeating();
+  });
+  document.getElementById("btnAddCol").addEventListener("click", function(){
+    if(COLS>=8){ msg("최대 8열까지 가능합니다.","warn"); return; }
+    COLS++; rebuildLayoutIds(); runSeating(); renderLayoutView();
+  });
+  document.getElementById("btnRemoveCol").addEventListener("click", function(){
+    if(COLS<=1){ msg("최소 1열입니다.","warn"); return; }
+    COLS--; rebuildLayoutIds(); runSeating(); renderLayoutView();
+  });
+
+  document.getElementById("btnInit").addEventListener("click", function(){
+    rebuildLayoutIds(); runSeating();
+  });
+
+  var btnRules = document.getElementById('btnRules');
+  if(btnRules) btnRules.addEventListener('click', openRulesModal);
+  var btnCloseRules = document.getElementById('btnCloseRules');
+  if(btnCloseRules) btnCloseRules.addEventListener('click', closeRulesModal);
+  var rulesBackdrop = document.getElementById('rulesBackdrop');
+  if(rulesBackdrop){
+    rulesBackdrop.addEventListener('click', function(e){
+      if(e.target === rulesBackdrop) closeRulesModal();
+    });
+    document.addEventListener('keydown', function(e){
+      if(e.key==='Escape') closeRulesModal();
+    });
+  }
+
+  (function(){
+    var menuBtn = document.getElementById("btnSaveMenu");
+    var menu = document.querySelector(".save-menu");
+    if(menuBtn && menu){
+      menuBtn.addEventListener("click", function(e){
+        e.preventDefault();
+        var expanded = menuBtn.getAttribute("aria-expanded")==="true";
+        menuBtn.setAttribute("aria-expanded", expanded ? "false" : "true");
+        menu.style.display = expanded ? "none" : "block";
+      });
+      document.addEventListener("click", function(e){
+        if(!menu.contains(e.target) && e.target!==menuBtn){
+          menuBtn.setAttribute("aria-expanded","false");
+          menu.style.display="none";
+        }
+      });
+    }
+  })();
+  bindImageSave();
+}
+
+function init(){
+  ensureWatermark(); watchWatermark();
+  renderStudents(); renderFarPairs(); renderNearPairs();
+  rebuildLayoutIds(); runSeating(); renderLayoutView();
+}
+function safeInit(){
+  try{ bindUI(); init(); }
+  catch(e){
+    msg('초기화 중 문제가 발생했습니다: '+ (e && e.message ? e.message : 'unknown'), 'err', 4000);
+    console.error(e);
+  }
+}
+if(document.readyState === 'loading'){
+  document.addEventListener('DOMContentLoaded', safeInit);
+}else{
+  safeInit();
+}
+</script>
+</body>
+</html>
